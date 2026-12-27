@@ -1,0 +1,54 @@
+name: APK из ZIP
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Распаковать ZIP
+        run: |
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -ne 1 ]; then
+            echo "В корне репозитория должен лежать ровно один ZIP, а найдено: ${#zips[@]}"
+            exit 1
+          fi
+          unzip -q "${zips[0]}" -d "$RUNNER_TEMP/game"
+          pkg=$(find "$RUNNER_TEMP/game" -name package.json -not -path '*/node_modules/*' | head -1)
+          echo "APP_DIR=$(dirname "$pkg")" >> "$GITHUB_ENV"
+
+      - name: Собрать игру
+        run: |
+          cd "$APP_DIR"
+          npm install --legacy-peer-deps
+          npm run build
+          npm install --no-save --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap add android
+          npx cap sync android
+
+      - name: Собрать APK
+        run: |
+          cd "$APP_DIR/android"
+          chmod +x gradlew
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/Ostrov07.apk"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: Ostrov07.apk
+          archive: false
